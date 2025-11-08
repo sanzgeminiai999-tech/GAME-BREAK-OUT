@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Breakout</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #2c3e50; /* Biru gelap */
+            color: white;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem; /* --- PERBAIKAN --- Mengurangi margin bawah */
+        }
+        
+        h2 {
+            font-size: 1.2rem; /* --- PERBAIKAN --- Ukuran font h2 */
+            margin-bottom: 1rem;
+            font-weight: normal; /* --- PERBAIKAN --- Membuat subjudul tidak tebal */
+        }
+
+        /* Tampilan status (Skor dan Nyawa) */
+        #stats {
+            display: flex;
+            justify-content: space-between;
+            width: 600px; /* Samakan dengan lebar kanvas */
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        #score {
+            color: #f1c40f; /* Kuning */
+        }
+
+        #lives {
+            color: #e74c3c; /* Merah */
+        }
+
+        /* Kontainer untuk kanvas dan overlay */
+        .game-container {
+            position: relative;
+            border: 4px solid #34495e; /* Abu-abu gelap */
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        canvas {
+            display: block;
+            background-color: #1a1a1a; /* Hitam */
+            /* Kursor panah akan disembunyikan oleh JS saat di atas kanvas */
+        }
+
+        /* Overlay untuk Game Over / Menang */
+        #gameOverlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.8);
+            
+            /* Sembunyikan secara default */
+            display: none; 
+            
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            text-align: center;
+        }
+
+        #message {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        #playAgainButton {
+            font-size: 1.2rem;
+            padding: 0.75rem 1.5rem;
+            background-color: #2ecc71; /* Hijau */
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        
+        #playAgainButton:hover {
+            background-color: #27ae60;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Game Breakout</h1>
+    <h2>Tekan bagian bawah untuk Memindahkan Papan</h2>
+    
+    
+    <div id="stats">
+        <span>Skor: <span id="score">0</span></span>
+        <span>Nyawa: <span id="lives">3</span></span>
+    </div>
+
+    <div class="game-container">
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+        
+        <div id="gameOverlay">
+            <h2 id="message">Game Over</h2>
+            <button id="playAgainButton">Main Lagi</button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // === 1. Seleksi Elemen DOM ===
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            
+            const overlay = document.getElementById('gameOverlay');
+            const message = document.getElementById('message');
+            const playAgainButton = document.getElementById('playAgainButton');
+            
+            const scoreDisplay = document.getElementById('score');
+            const livesDisplay = document.getElementById('lives');
+
+            // === 2. Variabel & Konstanta Game ===
+            let score, lives;
+            let isGameOver = false;
+
+            // --- Bola ---
+            const ballRadius = 8;
+            let ball = {
+                x: canvas.width / 2,
+                y: canvas.height - 50,
+                dx: 4, // Kecepatan x
+                dy: -4, // Kecepatan y
+            };
+
+            // --- Dayung (Paddle) ---
+            const paddleHeight = 12;
+            const paddleWidth = 100;
+            const paddleMarginBottom = 20;
+            let paddle = {
+                x: (canvas.width - paddleWidth) / 2,
+                y: canvas.height - paddleHeight - paddleMarginBottom,
+                width: paddleWidth,
+                height: paddleHeight
+            };
+
+            // --- Balok (Bricks) ---
+            const brickRowCount = 5;
+            const brickColumnCount = 8;
+            const brickWidth = 60;
+            const brickHeight = 20;
+            const brickPadding = 10;
+            const brickOffsetTop = 30;
+            const brickOffsetLeft = (canvas.width - (brickColumnCount * (brickWidth + brickPadding)) + brickPadding) / 2;
+            const brickColors = ['#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#3498db']; // Merah, Oranye, Kuning, Hijau, Biru
+            let bricks = [];
+
+            /**
+             * Mengisi array bricks dengan status dan posisi
+             */
+            function createBricks() {
+                bricks = [];
+                for (let c = 0; c < brickColumnCount; c++) {
+                    bricks[c] = [];
+                    for (let r = 0; r < brickRowCount; r++) {
+                        const brickX = (c * (brickWidth + brickPadding)) + brickOffsetLeft;
+                        const brickY = (r * (brickHeight + brickPadding)) + brickOffsetTop;
+                        bricks[c][r] = { x: brickX, y: brickY, status: 1 }; // status 1 = hidup
+                    }
+                }
+            }
+
+            // === 3. Fungsi Gambar (Draw) ===
+
+            function drawBall() {
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2);
+                ctx.fillStyle = '#ecf0f1'; // Putih
+                ctx.fill();
+                ctx.closePath();
+            }
+
+            function drawPaddle() {
+                ctx.fillStyle = '#3498db'; // Biru
+                ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
+            }
+
+            function drawBricks() {
+                for (let c = 0; c < brickColumnCount; c++) {
+                    for (let r = 0; r < brickRowCount; r++) {
+                        if (bricks[c][r].status === 1) {
+                            const brick = bricks[c][r];
+                            ctx.fillStyle = brickColors[r]; // Warna berdasarkan baris
+                            ctx.fillRect(brick.x, brick.y, brickWidth, brickHeight);
+                        }
+                    }
+                }
+            }
+
+            function drawUI() {
+                scoreDisplay.innerText = score;
+                livesDisplay.innerText = lives;
+            }
+
+            // === 4. Fungsi Logika (Update) ===
+
+            function moveBall() {
+                ball.x += ball.dx;
+                ball.y += ball.dy;
+            }
+
+            /**
+             * Logika utama untuk deteksi tabrakan
+             */
+            function checkCollisions() {
+                // 1. Tabrakan Dinding (Kiri/Kanan)
+                if (ball.x + ball.dx > canvas.width - ballRadius || ball.x + ball.dx < ballRadius) {
+                    ball.dx = -ball.dx;
+                }
+
+                // 2. Tabrakan Dinding (Atas)
+                if (ball.y + ball.dy < ballRadius) {
+                    ball.dy = -ball.dy;
+                }
+
+                // 3. Tabrakan Dinding (Bawah) - Kalah Nyawa
+                if (ball.y + ball.dy > canvas.height - ballRadius) {
+                    handleLoseLife();
+                }
+
+                // --- PERBAIKAN 1: DETEKSI KOLISI DAYUNG ---
+                // Logika lama (berdasarkan titik tengah bola):
+                // if (ball.y + ballRadius > paddle.y && 
+                //     ball.x > paddle.x && 
+                //     ball.x < paddle.x + paddle.width) { ... }
+                //
+                // Logika baru (berdasarkan tepi bola):
+                if (
+                    ball.y + ballRadius > paddle.y && // Bawah bola > Atas dayung
+                    ball.x + ballRadius > paddle.x && // Sisi kanan bola > Sisi kiri dayung
+                    ball.x - ballRadius < paddle.x + paddle.width // Sisi kiri bola < Sisi kanan dayung
+                ) {
+                    
+                    // Cek agar bola tidak "tertancap" di dayung (hanya memantul jika dtg dari atas)
+                    if (ball.dy > 0) { 
+                        ball.dy = -ball.dy;
+                        
+                        // (Opsional) Ubah sudut pantul berdasarkan posisi di dayung
+                        let deltaX = ball.x - (paddle.x + paddle.width / 2);
+                        ball.dx = deltaX * 0.2; // 0.2 adalah faktor pantulan
+                    }
+                }
+
+                // --- PERBAIKAN 2: DETEKSI KOLISI BALOK ---
+                for (let c = 0; c < brickColumnCount; c++) {
+                    for (let r = 0; r < brickRowCount; r++) {
+                        const b = bricks[c][r];
+                        if (b.status === 1) {
+                            
+                            // Logika lama (berdasarkan titik tengah bola):
+                            // if (ball.x > b.x && 
+                            //     ball.x < b.x + brickWidth && 
+                            //     ball.y > b.y && 
+                            //     ball.y < b.y + brickHeight) { ... }
+                            
+                            // Logika baru (AABB - Axis-Aligned Bounding Box)
+                            if (
+                                ball.x + ballRadius > b.x && // Sisi kanan bola > Sisi kiri balok
+                                ball.x - ballRadius < b.x + brickWidth && // Sisi kiri bola < Sisi kanan balok
+                                ball.y + ballRadius > b.y && // Sisi bawah bola > Sisi atas balok
+                                ball.y - ballRadius < b.y + brickHeight // Sisi atas bola < Sisi bawah balok
+                            ) {
+                                
+                                ball.dy = -ball.dy; // Pantulkan bola
+                                b.status = 0; // Hancurkan balok
+                                score++;
+                                drawUI();
+                                checkWin();
+                            }
+                        }
+                    }
+                }
+            }
+
+            function handleLoseLife() {
+                lives--;
+                drawUI();
+                
+                if (lives <= 0) {
+                    triggerGameOver(false); // Kalah
+                } else {
+                    // Reset posisi bola dan dayung
+                    resetBallAndPaddle();
+                }
+            }
+            
+            function checkWin() {
+                // Cek apakah semua balok statusnya 0
+                for (let c = 0; c < brickColumnCount; c++) {
+                    for (let r = 0; r < brickRowCount; r++) {
+                        if (bricks[c][r].status === 1) {
+                            return; // Masih ada balok, belum menang
+                        }
+                    }
+                }
+                // Jika lolos loop, berarti menang
+                triggerGameOver(true);
+            }
+
+            // === 5. Kontrol Game & State ===
+
+            /**
+             * Mereset posisi bola dan dayung (setelah kehilangan nyawa)
+             */
+            function resetBallAndPaddle() {
+                ball.x = canvas.width / 2;
+                ball.y = paddle.y - 30; // Mulai sedikit di atas dayung
+                ball.dx = (Math.random() < 0.5 ? 1 : -1) * 4; // Arah x acak
+                ball.dy = -4; // Selalu ke atas
+                paddle.x = (canvas.width - paddle.width) / 2;
+            }
+
+            /**
+             * Mereset seluruh permainan
+             */
+            function resetGame() {
+                score = 0;
+                lives = 3;
+                isGameOver = false;
+                
+                createBricks();
+                resetBallAndPaddle();
+                drawUI();
+                
+                overlay.style.display = 'none';
+            }
+
+            /**
+             * Menampilkan layar Game Over atau Menang
+             */
+            function triggerGameOver(isWin) {
+                isGameOver = true;
+                
+                if (isWin) {
+                    message.innerText = 'Kamu Menang! 🎉';
+                } else {
+                    message.innerText = 'Game Over';
+                }
+                
+                overlay.style.display = 'flex';
+                canvas.style.cursor = 'default'; // Tampilkan kursor lagi
+            }
+
+            /**
+             * Fungsi utama Game Loop
+             */
+            function gameLoop() {
+                if (isGameOver) {
+                    return; // Hentikan loop jika game berakhir
+                }
+
+                // 1. Bersihkan Kanvas
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // 2. Gambar semua elemen
+                drawBricks();
+                drawBall();
+                drawPaddle();
+
+                // 3. Update Logika
+                moveBall();
+                checkCollisions();
+
+                // 4. Minta frame berikutnya
+                requestAnimationFrame(gameLoop);
+            }
+
+            // === 6. Event Listeners ===
+
+            /**
+             * Menangani gerakan mouse untuk mengontrol dayung
+             */
+            function mouseMoveHandler(e) {
+                // Dapatkan posisi X mouse relatif terhadap kanvas
+                const rect = canvas.getBoundingClientRect();
+                let relativeX = e.clientX - rect.left;
+
+                // Batasi gerakan dayung di dalam kanvas
+                if (relativeX > 0 && relativeX < canvas.width) {
+                    paddle.x = relativeX - paddle.width / 2;
+                    
+                    // Jaga agar dayung tidak keluar batas kiri
+                    if (paddle.x < 0) {
+                        paddle.x = 0;
+                    }
+                    // Jaga agar dayung tidak keluar batas kanan
+                    if (paddle.x + paddle.width > canvas.width) {
+                        paddle.x = canvas.width - paddle.width;
+                    }
+                }
+            }
+
+            // Saat mouse di atas kanvas, sembunyikan kursor sistem
+            canvas.addEventListener('mouseenter', () => {
+                if (!isGameOver) { // --- PERBAIKAN --- Hanya sembunyikan jika game berjalan
+                    canvas.style.cursor = 'none';
+                }
+            });
+            // Saat mouse keluar, tampilkan lagi
+            canvas.addEventListener('mouseleave', () => {
+                canvas.style.cursor = 'default';
+            });
+            
+            document.addEventListener('mousemove', mouseMoveHandler);
+            playAgainButton.addEventListener('click', () => {
+                resetGame();
+                gameLoop(); // Mulai lagi game loop-nya
+            });
+
+
+            // === 7. Mulai Game ===
+            resetGame();
+            gameLoop();
+
+        });
+    </script>
+
+</body>
+</html>
